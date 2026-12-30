@@ -7,9 +7,9 @@
     <view class="topbar">
       <view class="brand">
         <view class="brand-mark">
-          <t-icon name="image" size="38rpx" color="#ffffff" />
+          <image class="brand-logo" src="/assets/logo.png" mode="aspectFit"></image>
         </view>
-        <text class="brand-name">本地图片工具</text>
+        <text class="brand-name">爱来摆来</text>
       </view>
       <view class="local-chip">
         <view class="chip-dot"></view>
