@@ -88,28 +88,6 @@ page {
   color: #344054;
 }
 
-.local-chip {
-  display: flex;
-  align-items: center;
-  padding: 12rpx 22rpx;
-  border: 1rpx solid rgba(0, 82, 217, 0.12);
-  border-radius: 999rpx;
-  background: #ffffff;
-  box-shadow: 0 6rpx 18rpx rgba(16, 40, 90, 0.04);
-  font-size: 24rpx;
-  font-weight: 500;
-  color: #0052d9;
-}
-
-.chip-dot {
-  width: 12rpx;
-  height: 12rpx;
-  margin-right: 10rpx;
-  border-radius: 50%;
-  background: #12b76a;
-  box-shadow: 0 0 0 6rpx rgba(18, 183, 106, 0.12);
-}
-
 /* ---------- 首页标题 ---------- */
 .hero {
   padding: 68rpx 8rpx 0;
