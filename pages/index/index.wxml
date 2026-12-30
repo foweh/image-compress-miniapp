@@ -36,10 +36,22 @@
             theme="primary"
             shape="round"
             icon="add"
-            loading="{{choosing}}"
+            loading="{{choosing && choosingFrom === 'media'}}"
             disabled="{{choosing}}"
             bind:tap="onChooseImage"
-          >{{choosing ? '正在读取…' : '选择图片'}}</t-button>
+          >{{choosing && choosingFrom === 'media' ? '正在读取…' : '选择图片'}}</t-button>
+          <view class="upload-action-alt">
+            <t-button
+              block
+              size="medium"
+              theme="light"
+              shape="round"
+              icon="chat-bubble"
+              loading="{{choosing && choosingFrom === 'chat'}}"
+              disabled="{{choosing}}"
+              bind:tap="onChooseFromChat"
+            >{{choosing && choosingFrom === 'chat' ? '正在导入…' : '从微信聊天导入'}}</t-button>
+          </view>
         </view>
         <view class="privacy-note">
           <t-icon name="lock-on" size="26rpx" color="#98a2b3" />
@@ -76,15 +88,27 @@
             <view class="section-title">图片预览</view>
             <view class="section-sub">{{compressed ? '切换查看压缩前后效果' : '确认图片后调整质量'}}</view>
           </view>
-          <t-button
-            theme="light"
-            shape="round"
-            size="small"
-            icon="refresh"
-            loading="{{choosing}}"
-            disabled="{{choosing || compressing}}"
-            bind:tap="onChooseImage"
-          >{{choosing ? '读取中' : '更换图片'}}</t-button>
+          <view class="preview-actions">
+            <t-button
+              theme="light"
+              shape="round"
+              size="small"
+              icon="refresh"
+              loading="{{choosing && choosingFrom === 'media'}}"
+              disabled="{{choosing || compressing}}"
+              bind:tap="onChooseImage"
+            >更换</t-button>
+            <t-button
+              theme="primary"
+              variant="text"
+              shape="round"
+              size="small"
+              icon="chat-bubble"
+              loading="{{choosing && choosingFrom === 'chat'}}"
+              disabled="{{choosing || compressing}}"
+              bind:tap="onChooseFromChat"
+            >聊天导入</t-button>
+          </view>
         </view>
 
         <view

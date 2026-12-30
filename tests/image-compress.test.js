@@ -46,6 +46,18 @@ function createWx(overrides = {}) {
         }]
       })
     },
+    chooseMessageFile(options) {
+      calls.push({ name: 'chooseMessageFile', options })
+      options.success({
+        tempFiles: [{
+          path: 'wxfile://tmp/chat-photo.png',
+          size: 4096,
+          name: 'chat-photo.png',
+          type: 'image',
+          time: 1790000000
+        }]
+      })
+    },
     getImageInfo(options) {
       calls.push({ name: 'getImageInfo', src: options.src })
       options.success({ width: 1200, height: 800, type: 'jpeg' })
@@ -231,6 +243,106 @@ test('选择图片失败时提示重试并恢复按钮状态', async () => {
   assert.equal(page.data.choosing, false)
   assert.ok(wxMock.calls.some((call) =>
     call.name === 'showToast' && call.title === '选择图片失败，请重试'
+  ))
+})
+
+test('从微信聊天导入图片，并复用原图信息与压缩流程', async () => {
+  const wxMock = createWx({
+    getImageInfo(options) {
+      wxMock.calls.push({ name: 'getImageInfo', src: options.src })
+      options.success({ width: 1080, height: 1440, type: 'png' })
+    }
+  })
+  const page = createPage(wxMock)
+
+  await page.onChooseFromChat()
+
+  const chatCall = wxMock.calls.find((call) => call.name === 'chooseMessageFile')
+  assert.ok(chatCall)
+  assert.equal(chatCall.options.count, 1)
+  assert.equal(chatCall.options.type, 'image')
+  assert.equal(wxMock.calls.some((call) => call.name === 'chooseMedia'), false)
+  assert.deepEqual(page.data.original, {
+    path: 'wxfile://tmp/chat-photo.png',
+    size: 4096,
+    sizeText: '4.0 KB',
+    width: 1080,
+    height: 1440,
+    typeText: 'PNG'
+  })
+  assert.equal(page.data.compressed, null)
+  assert.equal(page.data.previewMode, 'original')
+  assert.equal(page.data.choosing, false)
+  assert.equal(page.data.choosingFrom, '')
+})
+
+test('从微信聊天导入时取消，不提示错误也不覆盖当前图片', async () => {
+  let wxMock
+  wxMock = createWx({
+    chooseMessageFile(options) {
+      wxMock.calls.push({ name: 'chooseMessageFile' })
+      options.fail({ errMsg: 'chooseMessageFile:fail cancel' })
+    }
+  })
+  const page = compressedPage(wxMock)
+
+  await page.onChooseFromChat()
+
+  assert.equal(page.data.choosing, false)
+  assert.equal(page.data.choosingFrom, '')
+  assert.equal(page.data.original.path, 'wxfile://tmp/source.jpg')
+  assert.equal(page.data.compressed.path, 'wxfile://tmp/result.jpg')
+  assert.equal(wxMock.calls.some((call) => call.name === 'showToast'), false)
+})
+
+test('从微信聊天导入仅支持 JPG、PNG，其他格式保持原状态', async () => {
+  const wxMock = createWx({
+    chooseMessageFile(options) {
+      wxMock.calls.push({ name: 'chooseMessageFile' })
+      options.success({
+        tempFiles: [{ path: 'wxfile://tmp/chat-animation.gif', size: 1024, name: 'chat-animation.gif' }]
+      })
+    },
+    getImageInfo(options) {
+      wxMock.calls.push({ name: 'getImageInfo' })
+      options.success({ width: 320, height: 240, type: 'gif' })
+    }
+  })
+  const page = compressedPage(wxMock)
+
+  await page.onChooseFromChat()
+
+  assert.equal(page.data.choosing, false)
+  assert.equal(page.data.choosingFrom, '')
+  assert.equal(page.data.original.path, 'wxfile://tmp/source.jpg')
+  const modal = wxMock.calls.find((call) => call.name === 'showModal')
+  assert.ok(modal)
+  assert.equal(modal.modalOptions.title, '暂不支持该图片')
+  assert.match(modal.modalOptions.content, /JPG 或 PNG/)
+})
+
+test('从微信聊天导入失败时提示重试；旧版微信不支持该接口时给出升级提示', async () => {
+  let wxMock
+  wxMock = createWx({
+    chooseMessageFile(options) {
+      wxMock.calls.push({ name: 'chooseMessageFile' })
+      options.fail({ errMsg: 'chooseMessageFile:fail system error' })
+    }
+  })
+  const failedPage = createPage(wxMock)
+  await failedPage.onChooseFromChat()
+  assert.equal(failedPage.data.choosing, false)
+  assert.ok(wxMock.calls.some((call) =>
+    call.name === 'showToast' && call.title === '从微信聊天导入失败，请重试'
+  ))
+
+  const oldClientWx = createWx({ chooseMessageFile: undefined })
+  const oldPage = createPage(oldClientWx)
+  await oldPage.onChooseFromChat()
+  assert.equal(oldPage.data.original, null)
+  assert.equal(oldPage.data.choosing, false)
+  assert.ok(oldClientWx.calls.some((call) =>
+    call.name === 'showToast' && call.title === '当前微信版本不支持聊天导入'
   ))
 })
 

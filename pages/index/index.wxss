@@ -187,6 +187,10 @@ page {
   margin-top: 46rpx;
 }
 
+.upload-action-alt {
+  margin-top: 20rpx;
+}
+
 .upload-action t-button,
 .tune-action t-button,
 .save-bar-inner t-button {
@@ -262,6 +266,13 @@ page {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 24rpx;
+}
+
+.preview-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4rpx;
 }
 
 .section-copy {

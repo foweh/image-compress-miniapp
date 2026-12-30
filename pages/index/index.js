@@ -30,6 +30,33 @@ function chooseOneImage() {
   })
 }
 
+function chooseImageFromChat() {
+  return new Promise((resolve, reject) => {
+    if (typeof wx.chooseMessageFile !== 'function') {
+      const error = new Error('chooseMessageFile:fail not supported')
+      error.code = 'CHOOSE_MESSAGE_FILE_UNSUPPORTED'
+      reject(error)
+      return
+    }
+
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'image',
+      success: (res) => {
+        const file = res.tempFiles && res.tempFiles[0]
+        // chooseMessageFile 返回 path，和 chooseMedia 的 tempFilePath 字段不同；
+        // 这里统一成 tempFilePath，后续读取图片信息与压缩的逻辑就可以共用。
+        resolve(file && {
+          tempFilePath: file.path || file.tempFilePath,
+          size: file.size,
+          name: file.name
+        })
+      },
+      fail: reject
+    })
+  })
+}
+
 function getImageInfo(src) {
   return new Promise((resolve, reject) => {
     wx.getImageInfo({ src, success: resolve, fail: reject })
@@ -79,17 +106,18 @@ Page({
     ],
     summary: null,
     choosing: false,
+    choosingFrom: '',
     compressing: false,
     saving: false
   },
 
-  async onChooseImage() {
+  async pickImage(chooser, source, failTitle) {
     if (this.data.choosing || this.data.compressing) return
 
-    this.setData({ choosing: true })
+    this.setData({ choosing: true, choosingFrom: source })
 
     try {
-      const file = await chooseOneImage()
+      const file = await chooser()
       if (!file || !file.tempFilePath) throw new Error('chooseMedia:fail empty file')
 
       const info = await getImageInfo(file.tempFilePath)
@@ -120,11 +148,23 @@ Page({
       })
     } catch (error) {
       if (!isCancelError(error)) {
-        wx.showToast({ title: '选择图片失败，请重试', icon: 'none' })
+        const unsupported = error && error.code === 'CHOOSE_MESSAGE_FILE_UNSUPPORTED'
+        wx.showToast({
+          title: unsupported ? '当前微信版本不支持聊天导入' : failTitle,
+          icon: 'none'
+        })
       }
     } finally {
-      this.setData({ choosing: false })
+      this.setData({ choosing: false, choosingFrom: '' })
     }
+  },
+
+  async onChooseImage() {
+    return this.pickImage(chooseOneImage, 'media', '选择图片失败，请重试')
+  },
+
+  async onChooseFromChat() {
+    return this.pickImage(chooseImageFromChat, 'chat', '从微信聊天导入失败，请重试')
   },
 
   onQualityChanging(e) {
