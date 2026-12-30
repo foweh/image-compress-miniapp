@@ -1,0 +1,13 @@
+{
+  "name": "image-compress-miniapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "原生微信小程序：单张图片本地压缩，使用 TDesign Miniprogram 重做界面",
+  "scripts": {
+    "test": "node --test tests/image-compress.test.js",
+    "prune:tdesign": "node scripts/prune-tdesign.mjs"
+  },
+  "dependencies": {
+    "tdesign-miniprogram": "1.18.1"
+  }
+}

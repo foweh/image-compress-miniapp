@@ -1,0 +1,261 @@
+<!--pages/index/index.wxml-->
+<view class="page">
+  <view class="page-glow page-glow--one"></view>
+  <view class="page-glow page-glow--two"></view>
+
+  <view class="shell {{compressed ? 'shell--with-save' : ''}}">
+    <view class="topbar">
+      <view class="brand">
+        <view class="brand-mark">
+          <t-icon name="image" size="38rpx" color="#ffffff" />
+        </view>
+        <text class="brand-name">本地图片工具</text>
+      </view>
+      <view class="local-chip">
+        <view class="chip-dot"></view>
+        <text>仅本机处理</text>
+      </view>
+    </view>
+
+    <block wx:if="{{!original}}">
+      <view class="hero">
+        <view class="hero-title">图片压缩</view>
+        <view class="hero-desc">缩小体积，尽量保留清晰度。</view>
+        <view class="hero-desc hero-desc--sub">处理全程只在本机，放心选择你的照片。</view>
+      </view>
+
+      <view class="card upload-card">
+        <view class="upload-visual">
+          <view class="upload-visual-halo"></view>
+          <view class="upload-visual-image">
+            <t-icon name="image" size="92rpx" color="#0052d9" />
+          </view>
+        </view>
+        <view class="upload-title">选择一张图片开始</view>
+        <view class="upload-desc">支持 JPG、PNG · 一次处理一张</view>
+        <view class="upload-action">
+          <t-button
+            block
+            size="large"
+            theme="primary"
+            shape="round"
+            icon="add"
+            loading="{{choosing}}"
+            disabled="{{choosing}}"
+            bind:tap="onChooseImage"
+          >{{choosing ? '正在读取…' : '选择图片'}}</t-button>
+        </view>
+        <view class="privacy-note">
+          <t-icon name="lock-on" size="26rpx" color="#98a2b3" />
+          <text>图片只在本机处理，不会上传</text>
+        </view>
+      </view>
+
+      <view class="feature-row">
+        <view class="feature-item">
+          <view class="feature-icon">
+            <t-icon name="adjustment" size="36rpx" color="#0052d9" />
+          </view>
+          <text class="feature-label">质量可调</text>
+        </view>
+        <view class="feature-item">
+          <view class="feature-icon">
+            <t-icon name="swap" size="36rpx" color="#0052d9" />
+          </view>
+          <text class="feature-label">原图对比</text>
+        </view>
+        <view class="feature-item">
+          <view class="feature-icon">
+            <t-icon name="save" size="36rpx" color="#0052d9" />
+          </view>
+          <text class="feature-label">保存相册</text>
+        </view>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="card preview-card">
+        <view class="preview-head">
+          <view class="section-copy">
+            <view class="section-title">图片预览</view>
+            <view class="section-sub">{{compressed ? '切换查看压缩前后效果' : '确认图片后调整质量'}}</view>
+          </view>
+          <t-button
+            theme="light"
+            shape="round"
+            size="small"
+            icon="refresh"
+            loading="{{choosing}}"
+            disabled="{{choosing || compressing}}"
+            bind:tap="onChooseImage"
+          >{{choosing ? '读取中' : '更换图片'}}</t-button>
+        </view>
+
+        <view
+          class="preview-stage"
+          hover-class="preview-stage--hover"
+          bind:tap="onPreviewImage"
+          aria-role="button"
+          aria-label="轻触放大预览图片"
+        >
+          <image
+            class="preview-image"
+            src="{{previewMode === 'compressed' && compressed ? compressed.path : original.path}}"
+            mode="aspectFit"
+          ></image>
+          <view class="stage-chip">
+            <t-tag
+              theme="{{previewMode === 'compressed' && compressed ? 'success' : 'primary'}}"
+              variant="light"
+              size="medium"
+            >{{previewMode === 'compressed' && compressed ? '压缩后' : '原图'}}</t-tag>
+          </view>
+          <view class="stage-zoom">
+            <t-icon name="zoom-in" size="26rpx" color="#ffffff" />
+            <text>轻触放大</text>
+          </view>
+        </view>
+
+        <view wx:if="{{compressed}}" class="compare-switch">
+          <t-segmented
+            block
+            value="{{previewMode}}"
+            options="{{compareOptions}}"
+            bind:change="onPreviewMode"
+          />
+        </view>
+
+        <view class="file-meta">
+          <t-tag theme="primary" variant="light-outline" size="medium">{{original.typeText}}</t-tag>
+          <text class="meta-item">{{original.width}} × {{original.height}}</text>
+          <view class="meta-dot"></view>
+          <text class="meta-item meta-item--strong">{{previewMode === 'compressed' && compressed ? summary.compressedText : original.sizeText}}</text>
+        </view>
+      </view>
+
+      <view
+        wx:if="{{compressed}}"
+        class="card result-card {{summary.smaller ? 'result-card--good' : 'result-card--warning'}}"
+      >
+        <view class="result-head">
+          <view class="result-icon {{summary.smaller ? '' : 'result-icon--warning'}}">
+            <t-icon name="{{summary.smaller ? 'check' : 'info-circle'}}" size="38rpx" color="#ffffff" />
+          </view>
+          <view class="result-copy">
+            <view class="result-title">{{summary.smaller ? '压缩完成' : '文件没有变小'}}</view>
+            <view class="result-sub">{{summary.smaller ? '这张图片已经轻了不少' : '试试降低质量，再压缩一次'}}</view>
+          </view>
+        </view>
+
+        <view wx:if="{{summary.smaller}}" class="saving">
+          <view class="saving-number">
+            <text class="saving-sign">−</text>
+            <text class="saving-count">{{summary.savedPercent}}</text>
+            <text class="saving-unit">%</text>
+          </view>
+          <view class="saving-copy">
+            <text class="saving-label">体积减少</text>
+            <text class="saving-detail">省下 {{summary.savedText}}</text>
+          </view>
+        </view>
+
+        <view class="stat-grid">
+          <view class="stat">
+            <text class="stat-label">原图大小</text>
+            <text class="stat-value">{{summary.originalText}}</text>
+          </view>
+          <view class="stat-line"></view>
+          <view class="stat">
+            <text class="stat-label">压缩后</text>
+            <text class="stat-value {{summary.smaller ? 'stat-value--good' : ''}}">{{summary.compressedText}}</text>
+          </view>
+          <view class="stat-line"></view>
+          <view class="stat">
+            <text class="stat-label">节省体积</text>
+            <text class="stat-value {{summary.smaller ? 'stat-value--good' : ''}}">{{summary.savedText}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{!summary.smaller}}" class="result-notice">
+          <t-notice-bar
+            visible="{{true}}"
+            theme="warning"
+            content="这张图片可能已经压缩过，或当前格式不响应质量设置。可以降低质量或更换 JPG 图片再试。"
+          />
+        </view>
+      </view>
+
+      <view class="card tune-card">
+        <view class="tune-head">
+          <view class="section-copy">
+            <view class="section-title">压缩质量</view>
+            <view class="section-sub">数值越低，文件越小</view>
+          </view>
+          <view class="quality-value">
+            <text class="quality-number">{{quality}}</text>
+            <text class="quality-unit">%</text>
+          </view>
+        </view>
+
+        <view class="slider-wrap">
+          <slider
+            class="quality-slider"
+            value="{{quality}}"
+            min="20"
+            max="100"
+            step="5"
+            disabled="{{compressing}}"
+            activeColor="#0052d9"
+            backgroundColor="#e3e9f3"
+            block-color="#ffffff"
+            block-size="26"
+            bindchanging="onQualityChanging"
+            bindchange="onQualityChange"
+          />
+        </view>
+        <view class="slider-legend">
+          <text>体积更小</text>
+          <text>画质更高</text>
+        </view>
+
+        <view class="tune-tip">
+          <t-icon name="info-circle-filled" size="28rpx" color="#0052d9" />
+          <text>建议 60–80，在清晰度和体积之间更均衡。</text>
+        </view>
+
+        <view class="tune-action">
+          <t-button
+            block
+            size="large"
+            theme="primary"
+            shape="round"
+            loading="{{compressing}}"
+            disabled="{{compressing || choosing}}"
+            bind:tap="onCompress"
+          >{{compressing ? '正在压缩…' : (compressed ? '按新质量重新压缩' : '开始压缩')}}</t-button>
+        </view>
+      </view>
+    </block>
+
+    <view class="footnote">
+      <view class="footnote-line"></view>
+      <text>图片仅在本机处理 · 不会上传服务器</text>
+      <view class="footnote-line"></view>
+    </view>
+  </view>
+
+  <view wx:if="{{compressed}}" class="save-bar">
+    <view class="save-bar-inner">
+      <t-button
+        block
+        size="large"
+        theme="primary"
+        shape="round"
+        loading="{{saving}}"
+        disabled="{{saving}}"
+        bind:tap="onSave"
+      >{{saving ? '正在保存…' : '保存到相册'}}</t-button>
+      <view class="save-tip">保存后可在手机系统相册中查看</view>
+    </view>
+  </view>
+</view>
