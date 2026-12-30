@@ -2,7 +2,7 @@
   "name": "image-compress-miniapp",
   "version": "1.0.0",
   "private": true,
-  "description": "原生微信小程序办公工具箱：本地处理、简单可信、可扩展；当前版本提供图片压缩",
+  "description": "爱来摆来：原生微信小程序本地办公工具箱，本地处理、简单可信、可扩展；当前版本提供图片压缩",
   "scripts": {
     "test": "node --test tests/image-compress.test.js",
     "prune:tdesign": "node scripts/prune-tdesign.mjs"
