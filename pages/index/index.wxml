@@ -3,7 +3,7 @@
   <view class="page-glow page-glow--one"></view>
   <view class="page-glow page-glow--two"></view>
 
-  <view class="shell {{compressed ? 'shell--with-save' : ''}}">
+  <view class="shell {{!compressing && batch.doneCount > 0 ? 'shell--with-save' : ''}}">
     <view class="topbar">
       <view class="brand">
         <view class="brand-mark">
@@ -13,10 +13,10 @@
       </view>
     </view>
 
-    <block wx:if="{{!original}}">
+    <block wx:if="{{!images.length}}">
       <view class="hero">
         <view class="hero-title">图片压缩</view>
-        <view class="hero-desc">缩小体积，尽量保留清晰度。</view>
+        <view class="hero-desc">一次选多张，统一调质量，一起变小。</view>
         <view class="hero-desc hero-desc--sub">处理全程只在本机，放心选择你的照片。</view>
       </view>
 
@@ -27,8 +27,8 @@
             <t-icon name="image" size="92rpx" color="#0052d9" />
           </view>
         </view>
-        <view class="upload-title">选择一张图片开始</view>
-        <view class="upload-desc">支持 JPG、PNG · 一次处理一张</view>
+        <view class="upload-title">选择图片开始压缩</view>
+        <view class="upload-desc">支持 JPG、PNG · 最多 {{maxImages}} 张</view>
         <view class="upload-action">
           <t-button
             block
@@ -62,6 +62,12 @@
       <view class="feature-row">
         <view class="feature-item">
           <view class="feature-icon">
+            <t-icon name="layers" size="36rpx" color="#0052d9" />
+          </view>
+          <text class="feature-label">批量压缩</text>
+        </view>
+        <view class="feature-item">
+          <view class="feature-icon">
             <t-icon name="adjustment" size="36rpx" color="#0052d9" />
           </view>
           <text class="feature-label">质量可调</text>
@@ -82,22 +88,37 @@
     </block>
 
     <block wx:else>
+      <view class="workspace-head">
+        <view class="workspace-copy">
+          <view class="workspace-title">已选 {{images.length}} 张图片</view>
+          <view class="workspace-sub">共 {{batch.allOriginalText}} · 最多 {{maxImages}} 张</view>
+        </view>
+        <t-button
+          theme="default"
+          variant="text"
+          size="small"
+          icon="delete"
+          disabled="{{choosing || compressing || saving}}"
+          bind:tap="onClearImages"
+        >清空</t-button>
+      </view>
+
       <view class="card preview-card">
         <view class="preview-head">
           <view class="section-copy">
             <view class="section-title">图片预览</view>
-            <view class="section-sub">{{compressed ? '切换查看压缩前后效果' : '确认图片后调整质量'}}</view>
+            <view class="section-sub">{{images.length > 1 ? '第 ' + (activeIndex + 1) + ' 张 / 共 ' + images.length + ' 张' : (compressed ? '切换查看压缩前后效果' : '确认图片后调整质量')}}</view>
           </view>
           <view class="preview-actions">
             <t-button
               theme="light"
               shape="round"
               size="small"
-              icon="refresh"
+              icon="add"
               loading="{{choosing && choosingFrom === 'media'}}"
-              disabled="{{choosing || compressing}}"
+              disabled="{{choosing || compressing || saving || images.length >= maxImages}}"
               bind:tap="onChooseImage"
-            >更换</t-button>
+            >添加</t-button>
             <t-button
               theme="primary"
               variant="text"
@@ -105,7 +126,7 @@
               size="small"
               icon="chat-bubble"
               loading="{{choosing && choosingFrom === 'chat'}}"
-              disabled="{{choosing || compressing}}"
+              disabled="{{choosing || compressing || saving || images.length >= maxImages}}"
               bind:tap="onChooseFromChat"
             >聊天导入</t-button>
           </view>
@@ -151,57 +172,84 @@
           <view class="meta-dot"></view>
           <text class="meta-item meta-item--strong">{{previewMode === 'compressed' && compressed ? summary.compressedText : original.sizeText}}</text>
         </view>
+
+        <scroll-view wx:if="{{images.length > 1}}" class="thumbs" scroll-x>
+          <view class="thumbs-inner">
+            <view
+              wx:for="{{images}}"
+              wx:key="id"
+              class="thumb-item {{index === activeIndex ? 'thumb-item--active' : ''}}"
+              data-index="{{index}}"
+              bind:tap="onSelectImage"
+            >
+              <view class="thumb-media">
+                <image class="thumb-image" src="{{item.compressed ? item.compressed.path : item.path}}" mode="aspectFill"></image>
+                <view wx:if="{{item.status === 'error'}}" class="thumb-badge thumb-badge--error">
+                  <t-icon name="close" size="20rpx" color="#ffffff" />
+                </view>
+                <view wx:elif="{{item.status === 'done'}}" class="thumb-badge {{item.summary.smaller ? 'thumb-badge--good' : 'thumb-badge--warn'}}">
+                  <t-icon name="{{item.summary.smaller ? 'check' : 'info-circle'}}" size="20rpx" color="#ffffff" />
+                </view>
+                <view wx:elif="{{item.status === 'compressing'}}" class="thumb-badge thumb-badge--loading">
+                  <t-icon name="time" size="20rpx" color="#ffffff" />
+                </view>
+                <view class="thumb-remove" data-index="{{index}}" catch:tap="onRemoveImage">
+                  <t-icon name="close" size="20rpx" color="#ffffff" />
+                </view>
+              </view>
+              <view class="thumb-status {{item.status === 'done' ? (item.summary.smaller ? 'thumb-status--good' : 'thumb-status--warn') : ''}}">
+                {{item.status === 'done' ? (item.summary.smaller ? '-' + item.summary.savedPercent + '%' : '未变小') : (item.status === 'error' ? '失败' : (item.status === 'compressing' ? '压缩中' : '待压缩'))}}
+              </view>
+            </view>
+          </view>
+        </scroll-view>
       </view>
 
       <view
-        wx:if="{{compressed}}"
-        class="card result-card {{summary.smaller ? 'result-card--good' : 'result-card--warning'}}"
+        wx:if="{{!compressing && batch.doneCount > 0}}"
+        class="card result-card {{batch.good ? 'result-card--good' : 'result-card--warning'}}"
       >
         <view class="result-head">
-          <view class="result-icon {{summary.smaller ? '' : 'result-icon--warning'}}">
-            <t-icon name="{{summary.smaller ? 'check' : 'info-circle'}}" size="38rpx" color="#ffffff" />
+          <view class="result-icon {{batch.good ? '' : 'result-icon--warning'}}">
+            <t-icon name="{{batch.good ? 'check' : 'info-circle'}}" size="38rpx" color="#ffffff" />
           </view>
           <view class="result-copy">
-            <view class="result-title">{{summary.smaller ? '压缩完成' : '文件没有变小'}}</view>
-            <view class="result-sub">{{summary.smaller ? '这张图片已经轻了不少' : '试试降低质量，再压缩一次'}}</view>
+            <view class="result-title">{{batch.title}}</view>
+            <view class="result-sub">{{batch.subtitle}}</view>
           </view>
         </view>
 
-        <view wx:if="{{summary.smaller}}" class="saving">
+        <view wx:if="{{batch.savedBytes > 0}}" class="saving">
           <view class="saving-number">
             <text class="saving-sign">−</text>
-            <text class="saving-count">{{summary.savedPercent}}</text>
+            <text class="saving-count">{{batch.savedPercent}}</text>
             <text class="saving-unit">%</text>
           </view>
           <view class="saving-copy">
-            <text class="saving-label">体积减少</text>
-            <text class="saving-detail">省下 {{summary.savedText}}</text>
+            <text class="saving-label">{{images.length > 1 ? '总体积减少' : '体积减少'}}</text>
+            <text class="saving-detail">{{images.length > 1 ? '共省下' : '省下'}} {{batch.savedText}}</text>
           </view>
         </view>
 
         <view class="stat-grid">
           <view class="stat">
-            <text class="stat-label">原图大小</text>
-            <text class="stat-value">{{summary.originalText}}</text>
+            <text class="stat-label">{{batch.originalLabel}}</text>
+            <text class="stat-value">{{batch.originalText}}</text>
           </view>
           <view class="stat-line"></view>
           <view class="stat">
-            <text class="stat-label">压缩后</text>
-            <text class="stat-value {{summary.smaller ? 'stat-value--good' : ''}}">{{summary.compressedText}}</text>
+            <text class="stat-label">{{batch.compressedLabel}}</text>
+            <text class="stat-value {{batch.good ? 'stat-value--good' : ''}}">{{batch.compressedText}}</text>
           </view>
           <view class="stat-line"></view>
           <view class="stat">
-            <text class="stat-label">节省体积</text>
-            <text class="stat-value {{summary.smaller ? 'stat-value--good' : ''}}">{{summary.savedText}}</text>
+            <text class="stat-label">{{batch.savedLabel}}</text>
+            <text class="stat-value {{batch.good ? 'stat-value--good' : ''}}">{{batch.savedText}}</text>
           </view>
         </view>
 
-        <view wx:if="{{!summary.smaller}}" class="result-notice">
-          <t-notice-bar
-            visible="{{true}}"
-            theme="warning"
-            content="这张图片可能已经压缩过，或当前格式不响应质量设置。可以降低质量或更换 JPG 图片再试。"
-          />
+        <view wx:if="{{batch.warningText}}" class="result-notice">
+          <t-notice-bar visible="{{true}}" theme="warning" content="{{batch.warningText}}" />
         </view>
       </view>
 
@@ -224,7 +272,7 @@
             min="20"
             max="100"
             step="5"
-            disabled="{{compressing}}"
+            disabled="{{choosing || compressing || saving}}"
             activeColor="#0052d9"
             backgroundColor="#e3e9f3"
             block-color="#ffffff"
@@ -250,9 +298,13 @@
             theme="primary"
             shape="round"
             loading="{{compressing}}"
-            disabled="{{compressing || choosing}}"
+            disabled="{{compressing || choosing || saving}}"
             bind:tap="onCompress"
-          >{{compressing ? '正在压缩…' : (compressed ? '按新质量重新压缩' : '开始压缩')}}</t-button>
+          >{{batch.compressButtonText}}</t-button>
+          <view wx:if="{{compressing}}" class="compress-progress">
+            <view class="compress-progress-dot"></view>
+            <text>已处理 {{batch.doneCount + batch.errorCount}} / {{images.length}} 张</text>
+          </view>
         </view>
       </view>
     </block>
@@ -264,7 +316,7 @@
     </view>
   </view>
 
-  <view wx:if="{{compressed}}" class="save-bar">
+  <view wx:if="{{!compressing && batch.doneCount > 0}}" class="save-bar">
     <view class="save-bar-inner">
       <t-button
         block
@@ -272,10 +324,10 @@
         theme="primary"
         shape="round"
         loading="{{saving}}"
-        disabled="{{saving}}"
+        disabled="{{saving || choosing || compressing || batch.unsavedCount === 0}}"
         bind:tap="onSave"
-      >{{saving ? '正在保存…' : '保存到相册'}}</t-button>
-      <view class="save-tip">保存后可在手机系统相册中查看</view>
+      >{{batch.saveButtonText}}</t-button>
+      <view class="save-tip">{{batch.saveTip}}</view>
     </view>
   </view>
 </view>
