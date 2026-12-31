@@ -17,7 +17,7 @@
       <view class="hero">
         <view class="hero-title">图片压缩</view>
         <view class="hero-desc">一次选多张，统一调质量，一起变小。</view>
-        <view class="hero-desc hero-desc--sub">处理全程只在本机，放心选择你的照片。</view>
+        <view class="hero-desc hero-desc--sub">压缩在本机完成，上传仅用于安全检测。</view>
       </view>
 
       <view class="card upload-card">
@@ -39,7 +39,7 @@
             loading="{{choosing && choosingFrom === 'media'}}"
             disabled="{{choosing}}"
             bind:tap="onChooseImage"
-          >{{choosing && choosingFrom === 'media' ? '正在读取…' : '选择图片'}}</t-button>
+          >{{choosing && choosingFrom === 'media' ? (safetyChecking ? '安全检测中…' : '正在读取…') : '选择图片'}}</t-button>
           <view class="upload-action-alt">
             <t-button
               block
@@ -50,12 +50,12 @@
               loading="{{choosing && choosingFrom === 'chat'}}"
               disabled="{{choosing}}"
               bind:tap="onChooseFromChat"
-            >{{choosing && choosingFrom === 'chat' ? '正在导入…' : '从微信聊天导入'}}</t-button>
+            >{{choosing && choosingFrom === 'chat' ? (safetyChecking ? '安全检测中…' : '正在导入…') : '从微信聊天导入'}}</t-button>
           </view>
         </view>
         <view class="privacy-note">
           <t-icon name="lock-on" size="26rpx" color="#98a2b3" />
-          <text>图片只在本机处理，不会上传</text>
+          <text>压缩在本机完成 · 上传仅用于安全检测</text>
         </view>
       </view>
 
@@ -118,7 +118,7 @@
               loading="{{choosing && choosingFrom === 'media'}}"
               disabled="{{choosing || compressing || saving || images.length >= maxImages}}"
               bind:tap="onChooseImage"
-            >添加</t-button>
+            >{{choosing && choosingFrom === 'media' && safetyChecking ? '检测中' : '添加'}}</t-button>
             <t-button
               theme="primary"
               variant="text"
@@ -128,7 +128,7 @@
               loading="{{choosing && choosingFrom === 'chat'}}"
               disabled="{{choosing || compressing || saving || images.length >= maxImages}}"
               bind:tap="onChooseFromChat"
-            >聊天导入</t-button>
+            >{{choosing && choosingFrom === 'chat' && safetyChecking ? '检测中' : '聊天导入'}}</t-button>
           </view>
         </view>
 
@@ -311,7 +311,7 @@
 
     <view class="footnote">
       <view class="footnote-line"></view>
-      <text>图片仅在本机处理 · 不会上传服务器</text>
+      <text>压缩在本机完成 · 上传仅用于安全检测</text>
       <view class="footnote-line"></view>
     </view>
   </view>

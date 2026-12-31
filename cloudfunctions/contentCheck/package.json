@@ -1,0 +1,9 @@
+{
+  "name": "contentCheck",
+  "version": "1.0.0",
+  "description": "微信媒体内容安全检测：提交与查询",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "4.0.3"
+  }
+}

@@ -6,11 +6,13 @@ const {
   getDisplayType,
   isSupportedImageType
 } = require('../../utils/image-compress.js')
+const { checkImageContent } = require('../../utils/content-security.js')
 
 const MIN_QUALITY = 20
 const MAX_QUALITY = 100
 const QUALITY_STEP = 5
 const MAX_IMAGES = 9
+const SAFETY_CHECK_CONCURRENCY = 3
 
 let imageIdSeed = 0
 
@@ -122,7 +124,9 @@ function createImageItem(file, info, size) {
     summary: null,
     status: 'idle',
     saved: false,
-    error: ''
+    error: '',
+    safetyStatus: 'pending',
+    safetyTraceId: ''
   }
 }
 
@@ -143,6 +147,7 @@ Page({
     batch: buildBatchSummary([], {}),
     choosing: false,
     choosingFrom: '',
+    safetyChecking: false,
     compressing: false,
     saving: false
   },
@@ -234,7 +239,10 @@ Page({
           }
         }
 
-        accepted.push(createImageItem(file, info, size))
+        accepted.push({
+          item: createImageItem(file, info, size),
+          extension: info.type === 'png' ? 'png' : 'jpg'
+        })
       }
 
       if (!accepted.length) {
@@ -249,12 +257,55 @@ Page({
         throw new Error(`${source}:fail read image failed`)
       }
 
-      const hadExisting = this.data.images.length > 0
-      const images = this.data.images.concat(accepted)
-      this.applyWorkspace(images, {
-        activeIndex: hadExisting ? this.data.activeIndex : 0,
-        previewMode: hadExisting ? this.data.previewMode : 'original'
+      // 内容安全：用户选中的图片必须先通过微信媒体内容安全检测，才能进入预览/压缩/保存。
+      this.setData({ safetyChecking: true })
+      const checkResults = new Array(accepted.length)
+      let cursor = 0
+      const worker = async () => {
+        while (cursor < accepted.length) {
+          const index = cursor
+          cursor += 1
+          try {
+            checkResults[index] = await checkImageContent(accepted[index].item.path, {
+              extension: accepted[index].extension
+            })
+          } catch (error) {
+            checkResults[index] = {
+              status: 'error',
+              code: (error && error.code) || 'CHECK_FAILED'
+            }
+          }
+        }
+      }
+      const workerCount = Math.min(SAFETY_CHECK_CONCURRENCY, accepted.length)
+      await Promise.all(Array.from({ length: workerCount }, () => worker()))
+
+      const passed = []
+      let blocked = 0
+      let checkErrors = 0
+      accepted.forEach((entry, index) => {
+        const result = checkResults[index]
+        if (result && result.status === 'pass') {
+          passed.push({
+            ...entry.item,
+            safetyStatus: 'passed',
+            safetyTraceId: result.traceId || ''
+          })
+        } else if (result && result.status === 'blocked') {
+          blocked += 1
+        } else {
+          checkErrors += 1
+        }
       })
+
+      const hadExisting = this.data.images.length > 0
+      if (passed.length) {
+        const images = this.data.images.concat(passed)
+        this.applyWorkspace(images, {
+          activeIndex: hadExisting ? this.data.activeIndex : 0,
+          previewMode: hadExisting ? this.data.previewMode : 'original'
+        })
+      }
 
       if (unsupported + unreadable > 0) {
         wx.showModal({
@@ -262,6 +313,19 @@ Page({
           content: `有 ${unsupported + unreadable} 张图片无法读取或不是 JPG / PNG 格式，已自动跳过。`,
           showCancel: false
         })
+      }
+
+      if (blocked > 0) {
+        wx.showModal({
+          title: passed.length ? '部分图片无法导入' : '图片无法导入',
+          content: checkErrors > 0
+            ? `图片含违规信息，无法处理。另有 ${checkErrors} 张图片安全检测未完成，请稍后重试。`
+            : '图片含违规信息，无法处理。',
+          showCancel: false,
+          confirmText: '我知道了'
+        })
+      } else if (checkErrors > 0) {
+        wx.showToast({ title: '安全检测未完成，请稍后重试', icon: 'none' })
       }
     } catch (error) {
       if (!isCancelError(error)) {
@@ -272,7 +336,7 @@ Page({
         })
       }
     } finally {
-      this.setData({ choosing: false, choosingFrom: '' })
+      this.setData({ choosing: false, choosingFrom: '', safetyChecking: false })
     }
   },
 
@@ -346,6 +410,7 @@ Page({
 
   async onCompress() {
     if (!this.data.images.length || this.data.compressing || this.data.choosing || this.data.saving) return
+    if (this.data.images.some((item) => item.safetyStatus !== 'passed')) return
 
     const quality = normalizeQuality(this.data.quality)
     const allHaveResult = this.data.images.every((item) => item.compressed)
@@ -453,6 +518,7 @@ Page({
   onPreviewImage() {
     const { original, compressed, previewMode } = this.data
     if (!original) return
+    if (this.data.images.some((item) => item.safetyStatus !== 'passed')) return
 
     const urls = [original.path]
     if (compressed) urls.push(compressed.path)
@@ -468,7 +534,7 @@ Page({
 
     const targets = this.data.images
       .map((item, index) => ({ item, index }))
-      .filter(({ item }) => item.compressed && !item.saved)
+      .filter(({ item }) => item.safetyStatus === 'passed' && item.compressed && !item.saved)
     if (!targets.length) return
 
     this.applyWorkspace(this.data.images, { saving: true })

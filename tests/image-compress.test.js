@@ -8,6 +8,7 @@ const {
   buildCompressionSummary,
   buildBatchSummary
 } = require('../utils/image-compress')
+const { checkImageContent } = require('../utils/content-security')
 
 let pageDefinition
 
@@ -34,10 +35,44 @@ function createPage(wxMock, overrides = {}) {
   return page
 }
 
-function createWx(overrides = {}) {
+function createWx(overrides = {}, cloudPlan = {}) {
   const calls = []
+  let uploadSeq = 0
+  let submitSeq = 0
+  const queryStatus = cloudPlan.queryStatus || 'pass'
   const wxMock = {
     calls,
+    cloud: {
+      uploadFile(options) {
+        uploadSeq += 1
+        calls.push({ name: 'cloudUploadFile', cloudPath: options.cloudPath, filePath: options.filePath })
+        options.success({ fileID: `cloud://test-env/content-check/${uploadSeq}.jpg` })
+      },
+      callFunction(options) {
+        calls.push({ name: 'cloudCallFunction', data: options.data })
+        if (cloudPlan.failCallFunction) {
+          options.fail({ errMsg: 'cloud.callFunction:fail network error' })
+          return
+        }
+        if (options.data && options.data.action === 'submit') {
+          submitSeq += 1
+          options.success({ result: { ok: true, traceId: `trace-${submitSeq}` } })
+          return
+        }
+        if (options.data && options.data.action === 'query') {
+          const status = typeof queryStatus === 'function'
+            ? queryStatus(options.data.traceId)
+            : queryStatus
+          options.success({ result: { status } })
+          return
+        }
+        options.fail({ errMsg: 'cloud.callFunction:fail unknown action' })
+      },
+      deleteFile(options) {
+        calls.push({ name: 'cloudDeleteFile', fileList: options.fileList })
+        if (options.success) options.success({ fileList: [] })
+      }
+    },
     chooseMedia(options) {
       calls.push({ name: 'chooseMedia', options })
       options.success({
@@ -114,6 +149,8 @@ function makeItem(overrides = {}) {
     status: 'idle',
     saved: false,
     error: '',
+    safetyStatus: 'passed',
+    safetyTraceId: `trace-test-${testId}`,
     ...overrides,
     size,
     sizeText: overrides.sizeText || formatBytes(size)
@@ -260,12 +297,111 @@ test('一次选择多张图片全部加入，展示第一张并统计总大小',
   assert.equal(page.data.batch.allOriginalText, '6.0 KB')
   assert.equal(page.data.choosing, false)
   assert.equal(page.data.choosingFrom, '')
+  assert.equal(page.data.safetyChecking, false)
+  assert.equal(page.data.images.every((item) => item.safetyStatus === 'passed'), true)
+  assert.equal(page.data.images.every((item) => item.safetyTraceId.startsWith('trace-')), true)
+  assert.equal(wxMock.calls.filter((call) => call.name === 'cloudUploadFile').length, 2)
+  assert.equal(wxMock.calls.filter((call) => call.name === 'cloudCallFunction' && call.data.action === 'submit').length, 2)
 
   const chooseCall = wxMock.calls.find((call) => call.name === 'chooseMedia')
   assert.equal(chooseCall.options.count, 9)
   assert.deepEqual(chooseCall.options.mediaType, ['image'])
   assert.deepEqual(chooseCall.options.sourceType, ['album', 'camera'])
   assert.deepEqual(chooseCall.options.sizeType, ['original'])
+})
+
+test('内容安全检测不通过：图片不会进入预览、压缩或保存流程', async () => {
+  const wxMock = createWx({}, { queryStatus: 'blocked' })
+  const page = createPage(wxMock)
+
+  await page.onChooseImage()
+
+  assert.equal(page.data.images.length, 0)
+  assert.equal(page.data.original, null)
+  assert.equal(page.data.compressed, null)
+  assert.equal(page.data.choosing, false)
+  assert.equal(page.data.safetyChecking, false)
+  const modal = wxMock.calls.find((call) => call.name === 'showModal')
+  assert.ok(modal)
+  assert.equal(modal.modalOptions.title, '图片无法导入')
+  assert.equal(modal.modalOptions.content, '图片含违规信息，无法处理。')
+
+  await page.onCompress()
+  await page.onSave()
+  page.onPreviewImage()
+  assert.equal(wxMock.calls.some((call) => call.name === 'compressImage'), false)
+  assert.equal(wxMock.calls.some((call) => call.name === 'saveImageToPhotosAlbum'), false)
+  assert.equal(wxMock.calls.some((call) => call.name === 'previewImage'), false)
+})
+
+test('多选图片部分违规：只加入通过检测的图片，并提示有图片含违规信息', async () => {
+  const wxMock = createWx({
+    chooseMedia(options) {
+      wxMock.calls.push({ name: 'chooseMedia', options })
+      options.success({
+        tempFiles: [
+          { tempFilePath: 'wxfile://tmp/pass.jpg', size: 2048 },
+          { tempFilePath: 'wxfile://tmp/blocked.jpg', size: 2048 }
+        ]
+      })
+    },
+    getImageInfo(options) {
+      wxMock.calls.push({ name: 'getImageInfo', src: options.src })
+      options.success({ width: 1200, height: 800, type: 'jpeg' })
+    }
+  }, {
+    queryStatus(traceId) {
+      return traceId === 'trace-2' ? 'blocked' : 'pass'
+    }
+  })
+  const page = createPage(wxMock)
+
+  await page.onChooseImage()
+
+  assert.equal(page.data.images.length, 1)
+  assert.equal(page.data.original.path, 'wxfile://tmp/pass.jpg')
+  assert.equal(page.data.images[0].safetyStatus, 'passed')
+  const modal = wxMock.calls.find((call) => call.name === 'showModal')
+  assert.ok(modal)
+  assert.equal(modal.modalOptions.title, '部分图片无法导入')
+  assert.match(modal.modalOptions.content, /违规信息/)
+  assert.equal(page.data.safetyChecking, false)
+})
+
+test('内容安全检测服务出错时按未通过处理并提示稍后重试', async () => {
+  const wxMock = createWx({}, { queryStatus: 'error' })
+  const page = createPage(wxMock)
+
+  await page.onChooseImage()
+
+  assert.equal(page.data.images.length, 0)
+  assert.equal(page.data.choosing, false)
+  assert.equal(page.data.safetyChecking, false)
+  assert.ok(wxMock.calls.some((call) =>
+    call.name === 'showToast' && call.title === '安全检测未完成，请稍后重试'
+  ))
+})
+
+test('内容安全检测超时不会放行图片', async () => {
+  global.wx = createWx({}, { queryStatus: 'pending' })
+  await assert.rejects(
+    () => checkImageContent('wxfile://tmp/slow.jpg', { pollIntervalMs: 1, timeoutMs: 12 }),
+    (error) => error && error.code === 'CHECK_TIMEOUT'
+  )
+})
+
+test('未通过内容安全检测的图片不能压缩、放大或保存', async () => {
+  const wxMock = createWx()
+  const pending = makeDone({ safetyStatus: 'pending' })
+  const page = workspacePage(wxMock, [pending], { previewMode: 'compressed' })
+
+  await page.onCompress()
+  await page.onSave()
+  page.onPreviewImage()
+
+  assert.equal(wxMock.calls.some((call) => call.name === 'compressImage'), false)
+  assert.equal(wxMock.calls.some((call) => call.name === 'saveImageToPhotosAlbum'), false)
+  assert.equal(wxMock.calls.some((call) => call.name === 'previewImage'), false)
 })
 
 test('已有图片时继续添加：追加到列表，不覆盖原图与已验证的压缩结果', async () => {
