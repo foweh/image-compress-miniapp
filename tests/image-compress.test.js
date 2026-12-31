@@ -35,43 +35,53 @@ function createPage(wxMock, overrides = {}) {
   return page
 }
 
-function createWx(overrides = {}, cloudPlan = {}) {
+function createWx(overrides = {}, securityPlan = {}) {
   const calls = []
   let uploadSeq = 0
   let submitSeq = 0
-  const queryStatus = cloudPlan.queryStatus || 'pass'
+  const queryStatus = securityPlan.queryStatus || 'pass'
   const wxMock = {
     calls,
-    cloud: {
-      uploadFile(options) {
-        uploadSeq += 1
-        calls.push({ name: 'cloudUploadFile', cloudPath: options.cloudPath, filePath: options.filePath })
-        options.success({ fileID: `cloud://test-env/content-check/${uploadSeq}.jpg` })
-      },
-      callFunction(options) {
-        calls.push({ name: 'cloudCallFunction', data: options.data })
-        if (cloudPlan.failCallFunction) {
-          options.fail({ errMsg: 'cloud.callFunction:fail network error' })
-          return
-        }
-        if (options.data && options.data.action === 'submit') {
-          submitSeq += 1
-          options.success({ result: { ok: true, traceId: `trace-${submitSeq}` } })
-          return
-        }
-        if (options.data && options.data.action === 'query') {
-          const status = typeof queryStatus === 'function'
-            ? queryStatus(options.data.traceId)
-            : queryStatus
-          options.success({ result: { status } })
-          return
-        }
-        options.fail({ errMsg: 'cloud.callFunction:fail unknown action' })
-      },
-      deleteFile(options) {
-        calls.push({ name: 'cloudDeleteFile', fileList: options.fileList })
-        if (options.success) options.success({ fileList: [] })
+    login(options) {
+      calls.push({ name: 'wx.login' })
+      options.success({ code: 'test-login-code' })
+    },
+    uploadFile(options) {
+      uploadSeq += 1
+      calls.push({ name: 'wx.uploadFile', url: options.url, filePath: options.filePath, fieldName: options.name, header: options.header })
+      if (securityPlan.failUpload) {
+        options.fail({ errMsg: 'uploadFile:fail network error' })
+        return
       }
+      options.success({ statusCode: 200, data: JSON.stringify({ ok: true, fileToken: `file-${uploadSeq}` }) })
+    },
+    request(options) {
+      calls.push({ name: 'wx.request', url: options.url, data: options.data, method: options.method, header: options.header })
+      if (securityPlan.failRequest) {
+        options.fail({ errMsg: 'request:fail network error' })
+        return
+      }
+      if (options.url.endsWith('/session')) {
+        options.success({ statusCode: 200, data: { ok: true, token: 'test-session-token', expiresIn: 7200 } })
+        return
+      }
+      if (options.url.endsWith('/check/submit')) {
+        submitSeq += 1
+        if (securityPlan.failSubmit) {
+          options.success({ statusCode: 502, data: { ok: false, code: 'SUBMIT_FAILED' } })
+          return
+        }
+        options.success({ statusCode: 200, data: { ok: true, traceId: `trace-${submitSeq}` } })
+        return
+      }
+      if (options.url.endsWith('/check/query')) {
+        const status = typeof queryStatus === 'function'
+          ? queryStatus(options.data.traceId)
+          : queryStatus
+        options.success({ statusCode: 200, data: { status } })
+        return
+      }
+      options.fail({ errMsg: 'request:fail unknown path' })
     },
     chooseMedia(options) {
       calls.push({ name: 'chooseMedia', options })
@@ -300,8 +310,8 @@ test('一次选择多张图片全部加入，展示第一张并统计总大小',
   assert.equal(page.data.safetyChecking, false)
   assert.equal(page.data.images.every((item) => item.safetyStatus === 'passed'), true)
   assert.equal(page.data.images.every((item) => item.safetyTraceId.startsWith('trace-')), true)
-  assert.equal(wxMock.calls.filter((call) => call.name === 'cloudUploadFile').length, 2)
-  assert.equal(wxMock.calls.filter((call) => call.name === 'cloudCallFunction' && call.data.action === 'submit').length, 2)
+  assert.equal(wxMock.calls.filter((call) => call.name === 'wx.uploadFile').length, 2)
+  assert.equal(wxMock.calls.filter((call) => call.name === 'wx.request' && call.url.endsWith('/check/submit')).length, 2)
 
   const chooseCall = wxMock.calls.find((call) => call.name === 'chooseMedia')
   assert.equal(chooseCall.options.count, 9)

@@ -1,6 +1,5 @@
 {
   "compileType": "miniprogram",
-  "cloudfunctionRoot": "cloudfunctions/",
   "libVersion": "trial",
   "packOptions": {
     "ignore": [
@@ -46,7 +45,7 @@
       },
       {
         "type": "folder",
-        "value": "cloudfunctions"
+        "value": "server"
       }
     ],
     "include": []

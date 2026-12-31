@@ -239,10 +239,7 @@ Page({
           }
         }
 
-        accepted.push({
-          item: createImageItem(file, info, size),
-          extension: info.type === 'png' ? 'png' : 'jpg'
-        })
+        accepted.push(createImageItem(file, info, size))
       }
 
       if (!accepted.length) {
@@ -266,9 +263,7 @@ Page({
           const index = cursor
           cursor += 1
           try {
-            checkResults[index] = await checkImageContent(accepted[index].item.path, {
-              extension: accepted[index].extension
-            })
+            checkResults[index] = await checkImageContent(accepted[index].path)
           } catch (error) {
             checkResults[index] = {
               status: 'error',
@@ -287,7 +282,7 @@ Page({
         const result = checkResults[index]
         if (result && result.status === 'pass') {
           passed.push({
-            ...entry.item,
+            ...entry,
             safetyStatus: 'passed',
             safetyTraceId: result.traceId || ''
           })

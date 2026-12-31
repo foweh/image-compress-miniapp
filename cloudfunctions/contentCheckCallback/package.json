@@ -1,9 +1,0 @@
-{
-  "name": "contentCheckCallback",
-  "version": "1.0.0",
-  "description": "接收微信 wxa_media_check 异步结果并更新检测状态",
-  "main": "index.js",
-  "dependencies": {
-    "wx-server-sdk": "4.0.3"
-  }
-}
